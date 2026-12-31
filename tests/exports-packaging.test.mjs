@@ -76,7 +76,7 @@ test("packaging: ESM and CJS exports are identical for both browser (.) and serv
 test("packaging: package.json enforces zero runtime dependencies, optional react-admin peerDep, and canonical metadata", () => {
   const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8"));
   assert.equal(pkg.name, "@paymos/ra-data-provider");
-  assert.equal(pkg.version, "1.0.0");
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(pkg.license, "MIT");
   assert.equal(pkg.author, "Alex Volkov <alex@paymos.io>");
   assert.equal(pkg.homepage, "https://paymos.io/docs/server-sdks");

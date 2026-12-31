@@ -292,7 +292,7 @@ test("proxy + DataProvider end-to-end over real Node http servers with HMAC veri
     assert.equal(upstreamLog.length, 3);
     for (const entry of upstreamLog) {
       assert.equal(entry.authMatch, true);
-      assert.equal(entry.userAgent, "paymos-ra-data-provider/1.0.0");
+      assert.match(entry.userAgent, /^paymos-ra-data-provider\/\d+\.\d+\.\d+$/);
       assert.equal(entry.cookieForwarded, false);
     }
 

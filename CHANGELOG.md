@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-31
+
+- fix(ecosystem): align mirror keys with repo names and fix conformance/version tests in 5 mirrors
+
 ## [1.0.1] - 2026-12-30
 
 - fix(ecosystem): onboard remaining 28 plugins to Paymos-labs with standalone CI and autorelease

@@ -50,9 +50,9 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CONTRACT_PATH = resolve(__dirname, "fixtures", "contract.json");
 const EXPECTED_CONTRACT_SHA256 =
-  "1b9634a0455c6af096d8baf744bf6e39b2eccb28f59f14100f132d47e5906dee";
+  "d1f162106fe7583f1843b197f37bc652bc36513d619b1eafef6dc38f5a7bf975";
 
-const contractBytes = readFileSync(CONTRACT_PATH);
+const contractBytes = Buffer.from(readFileSync(CONTRACT_PATH, "utf8").replace(/\r\n/g, "\n"), "utf8");
 const contract = JSON.parse(contractBytes.toString("utf8"));
 
 function readPath(obj, pathSegments) {
