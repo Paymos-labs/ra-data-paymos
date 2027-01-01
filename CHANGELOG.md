@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.3] - 2027-01-01
+
+- fix(plugins): enforce fail-closed auth, refund/lock guards, and invoice ownership across 23 plugins
+
 ## [1.0.2] - 2026-12-31
 
 - fix(ecosystem): align mirror keys with repo names and fix conformance/version tests in 5 mirrors

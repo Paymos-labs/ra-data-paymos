@@ -101,18 +101,30 @@ export interface PaymosProxyHandlerOptions {
   readonly basePath?: string | undefined;
   /** Optional allowlist restricting which Paymos resources the proxy exposes. */
   readonly allowedResources?: readonly PaymosResource[] | undefined;
-  /** Whether `POST` mutations (create/cancel/block/unblock) are permitted (default: `true`). */
+  /** Whether `POST` mutations (create/cancel/block/unblock) are permitted (default: `false`). */
   readonly allowMutations?: boolean | undefined;
+  /**
+   * Explicitly permits `/v1/refunds` (and `/v1/sandbox/refunds/...`) routes.
+   * Defaults to `false` (returns HTTP `403` `refunds_disabled` RFC 9457 Problem Details).
+   */
+  readonly allowRefunds?: boolean | undefined;
+  /**
+   * Explicitly permits payout routes (`/v1/balances`, `/v1/withdrawals`, and
+   * `/v1/sandbox/withdrawals/...`).
+   * Defaults to `false` (returns HTTP `403` `payouts_disabled` RFC 9457 Problem Details).
+   */
+  readonly allowPayouts?: boolean | undefined;
   /**
    * Explicitly permits `/v1/sandbox/...` simulation routes when test credentials are configured.
    * Defaults to `false`.
    */
   readonly allowSandboxSimulation?: boolean | undefined;
   /**
-   * Optional merchant authentication/authorization hook invoked BEFORE proxying.
-   * Return `false` (or resolve to `false`) to fail closed with RFC 9457 `401 Unauthorized`.
+   * Mandatory merchant authentication/authorization hook invoked BEFORE proxying.
+   * Must be a function; omitting it throws `RangeError` at construction time (fail-closed).
+   * Return `false` (or resolve to `false` / throw) to fail closed with RFC 9457 `401 Unauthorized`.
    */
-  readonly authenticate?: ((request: ProxyRequestInput) => boolean | Promise<boolean>) | undefined;
+  readonly authenticate: (request: ProxyRequestInput) => boolean | Promise<boolean>;
   /** Maximum incoming request body bytes (default & cap: 1 MiB). */
   readonly maxRequestBytes?: number | undefined;
   /** Maximum upstream response body bytes (default & cap: 1 MiB). */
@@ -777,6 +789,11 @@ export function createPaymosProxyHandler(options: PaymosProxyHandlerOptions): Pa
   }
 
   const creds = resolveConfiguredCredentials(options);
+  if (typeof options.authenticate !== "function") {
+    throw new RangeError(
+      "createPaymosProxyHandler requires an options.authenticate function to authorize incoming admin requests (fail-closed).",
+    );
+  }
   const upstreamBaseUrl = normalizeApiBaseUrl(options.baseUrl ?? PAYMOS_API_BASE_URL, {
     allowLoopbackHttp: options.allowLoopbackHttp,
   });
@@ -784,13 +801,21 @@ export function createPaymosProxyHandler(options: PaymosProxyHandlerOptions): Pa
   if (options.allowMutations !== undefined && typeof options.allowMutations !== "boolean") {
     throw new RangeError("allowMutations must be a strict boolean.");
   }
+  if (options.allowRefunds !== undefined && typeof options.allowRefunds !== "boolean") {
+    throw new RangeError("allowRefunds must be a strict boolean.");
+  }
+  if (options.allowPayouts !== undefined && typeof options.allowPayouts !== "boolean") {
+    throw new RangeError("allowPayouts must be a strict boolean.");
+  }
   if (
     options.allowSandboxSimulation !== undefined &&
     typeof options.allowSandboxSimulation !== "boolean"
   ) {
     throw new RangeError("allowSandboxSimulation must be a strict boolean.");
   }
-  const allowMutations = options.allowMutations !== false;
+  const allowMutations = options.allowMutations === true;
+  const allowRefunds = options.allowRefunds === true;
+  const allowPayouts = options.allowPayouts === true;
   const allowSandboxSimulation = options.allowSandboxSimulation === true;
 
   let allowedResourcesSet: ReadonlySet<PaymosResource> | null = null;
@@ -844,24 +869,24 @@ export function createPaymosProxyHandler(options: PaymosProxyHandlerOptions): Pa
       );
     }
 
-    // 1. Optional merchant session / RBAC authentication gate
-    if (authenticate) {
-      let authorized = false;
+    // 1. Mandatory merchant session / RBAC authentication gate (fail-closed)
+    let authorized = false;
+    if (typeof authenticate === "function") {
       try {
         authorized = (await authenticate(input)) === true;
       } catch {
         authorized = false;
       }
-      if (!authorized) {
-        return toProblemOutput(
-          buildProblemDetailsHttpResponse({
-            status: 401,
-            code: "unauthorized",
-            title: "Unauthorized",
-            detail: "Authentication is required to access the Paymos admin proxy.",
-          }),
-        );
-      }
+    }
+    if (!authorized) {
+      return toProblemOutput(
+        buildProblemDetailsHttpResponse({
+          status: 401,
+          code: "unauthorized",
+          title: "Unauthorized",
+          detail: "Authentication is required to access the Paymos admin proxy.",
+        }),
+      );
     }
 
     // 2. Method whitelist (strictly case-sensitive GET / POST) & override guards
@@ -1028,6 +1053,32 @@ export function createPaymosProxyHandler(options: PaymosProxyHandlerOptions): Pa
           title: "Method Not Allowed",
           detail: "This Paymos proxy is configured in read-only mode.",
           extraHeaders: { Allow: "GET" },
+        }),
+      );
+    }
+
+    if (matchedRoute.resource === "refunds" && !allowRefunds) {
+      return toProblemOutput(
+        buildProblemDetailsHttpResponse({
+          status: 403,
+          code: "refunds_disabled",
+          title: "Forbidden",
+          detail: "Refund routes are disabled on this Paymos proxy (set allowRefunds: true to enable).",
+        }),
+      );
+    }
+
+    if (
+      (matchedRoute.resource === "balances" || matchedRoute.resource === "withdrawals") &&
+      !allowPayouts
+    ) {
+      return toProblemOutput(
+        buildProblemDetailsHttpResponse({
+          status: 403,
+          code: "payouts_disabled",
+          title: "Forbidden",
+          detail:
+            "Payout routes (balances and withdrawals) are disabled on this Paymos proxy (set allowPayouts: true to enable).",
         }),
       );
     }

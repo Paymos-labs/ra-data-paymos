@@ -50,10 +50,15 @@ const paymosProxy = createPaymosProxyHandler({
   payoutKey: process.env.PAYMOS_PAYOUT_KEY, // optional rk_live_* or rk_test_*
   payoutSecret: process.env.PAYMOS_PAYOUT_SECRET, // sk_live_* or sk_test_*
   basePath: "/api/paymos",
+  // Required: throws RangeError if omitted; returning false or throwing fails closed with 401.
   async authenticate(req) {
     // Verify your operator session / RBAC before proxying to Paymos
     return verifyAdminSession(req.headers);
   },
+  // Opt-in write & sensitive-resource gates (all default to false):
+  // allowMutations: true, // otherwise POST routes return 405 mutations_disabled
+  // allowRefunds: true,   // otherwise /v1/refunds* returns 403 refunds_disabled
+  // allowPayouts: true,   // otherwise /v1/balances and /v1/withdrawals* return 403 payouts_disabled
 });
 
 export const GET = (request: Request) => paymosProxy.handleWebRequest(request);
@@ -70,6 +75,12 @@ const paymosProxy = createPaymosProxyHandler({
   apiKey: process.env.PAYMOS_PAYMENT_KEY!,
   apiSecret: process.env.PAYMOS_PAYMENT_SECRET!,
   basePath: "/api/paymos",
+  // Required fail-closed operator authentication hook
+  async authenticate(req) {
+    return verifyAdminSession(req.headers);
+  },
+  // Mutations, refunds, and payouts are disabled by default (opt-in explicitly):
+  allowMutations: true,
 });
 
 http.createServer((req, res) => {

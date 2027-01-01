@@ -260,6 +260,10 @@ test("proxy + DataProvider end-to-end over real Node http servers with HMAC veri
     baseUrl: upstreamUrl,
     allowLoopbackHttp: true,
     basePath: "/api/paymos",
+    allowMutations: true,
+    allowRefunds: true,
+    allowPayouts: true,
+    authenticate: () => true,
     nowSeconds: () => NOW,
   });
 
@@ -317,6 +321,7 @@ test("proxy security: route-vs-role isolation, env mismatch, redirects, caps, au
       paymentSecret: "sk_live_demo",
       payoutKey: "rk_test_1",
       payoutSecret: "sk_test_1",
+      authenticate: () => true,
     }),
   );
 
@@ -327,6 +332,9 @@ test("proxy security: route-vs-role isolation, env mismatch, redirects, caps, au
     apiSecret: TEST_PAYMENT_SECRET,
     baseUrl: "http://127.0.0.1:1",
     allowLoopbackHttp: true,
+    allowMutations: true,
+    allowPayouts: true,
+    authenticate: () => true,
     fetch: async () => {
       fetchCalled += 1;
       return new Response("{}", { status: 200 });
@@ -349,6 +357,9 @@ test("proxy security: route-vs-role isolation, env mismatch, redirects, caps, au
     apiSecret: TEST_PAYOUT_SECRET,
     baseUrl: "http://127.0.0.1:1",
     allowLoopbackHttp: true,
+    allowMutations: true,
+    allowPayouts: true,
+    authenticate: () => true,
     fetch: async () => {
       fetchCalled += 1;
       return new Response("{}", { status: 200 });
@@ -371,6 +382,7 @@ test("proxy security: route-vs-role isolation, env mismatch, redirects, caps, au
     apiSecret: TEST_PAYMENT_SECRET,
     baseUrl: "http://127.0.0.1:1",
     allowLoopbackHttp: true,
+    authenticate: () => true,
     fetch: async (_url, init) => {
       assert.equal(init?.redirect, "manual");
       return new Response(null, { status: 302, headers: { Location: "https://evil.example" } });
@@ -390,6 +402,7 @@ test("proxy security: route-vs-role isolation, env mismatch, redirects, caps, au
     apiSecret: TEST_PAYMENT_SECRET,
     baseUrl: "http://127.0.0.1:1",
     allowLoopbackHttp: true,
+    authenticate: () => true,
     fetch: async () =>
       new Response(
         JSON.stringify({
@@ -579,6 +592,8 @@ test("[CRITICAL-1, HIGH-1, HIGH-2, HIGH-6, MEDIUM-3, MEDIUM-4] Proxy Round-1 hos
     allowLoopbackHttp: true,
     basePath: "/api/paymos",
     allowedResources: ["invoices"], // balances is disabled!
+    allowMutations: true,
+    authenticate: () => true,
     fetch: async () => {
       upstreamHits += 1;
       return new Response('{"items":[],"next_cursor":null}', { status: 200 });
@@ -605,20 +620,46 @@ test("[CRITICAL-1, HIGH-1, HIGH-2, HIGH-6, MEDIUM-3, MEDIUM-4] Proxy Round-1 hos
   }
   assert.equal(upstreamHits, 0);
 
-  // MEDIUM-3: Strict boolean validation for allowMutations and allowSandboxSimulation
-  assert.throws(() =>
-    createPaymosProxyHandler({
-      apiKey: TEST_PAYMENT_KEY,
-      apiSecret: TEST_PAYMENT_SECRET,
-      allowMutations: "false",
-    }),
+  // MEDIUM-3: Strict boolean validation for allowMutations, allowRefunds, allowPayouts, and allowSandboxSimulation
+  assert.throws(
+    () =>
+      createPaymosProxyHandler({
+        apiKey: TEST_PAYMENT_KEY,
+        apiSecret: TEST_PAYMENT_SECRET,
+        allowMutations: "false",
+        authenticate: () => true,
+      }),
+    RangeError,
   );
-  assert.throws(() =>
-    createPaymosProxyHandler({
-      apiKey: TEST_PAYMENT_KEY,
-      apiSecret: TEST_PAYMENT_SECRET,
-      allowSandboxSimulation: "true",
-    }),
+  assert.throws(
+    () =>
+      createPaymosProxyHandler({
+        apiKey: TEST_PAYMENT_KEY,
+        apiSecret: TEST_PAYMENT_SECRET,
+        allowRefunds: "true",
+        authenticate: () => true,
+      }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      createPaymosProxyHandler({
+        apiKey: TEST_PAYMENT_KEY,
+        apiSecret: TEST_PAYMENT_SECRET,
+        allowPayouts: "true",
+        authenticate: () => true,
+      }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      createPaymosProxyHandler({
+        apiKey: TEST_PAYMENT_KEY,
+        apiSecret: TEST_PAYMENT_SECRET,
+        allowSandboxSimulation: "true",
+        authenticate: () => true,
+      }),
+    RangeError,
   );
 
   // HIGH-6: Transfer-Encoding validation (GET rejects any TE; POST rejects invalid TE) & 6-pass _method check
@@ -652,6 +693,8 @@ test("[CRITICAL-1, HIGH-1, HIGH-2, HIGH-6, MEDIUM-3, MEDIUM-4] Proxy Round-1 hos
     apiSecret: TEST_PAYMENT_SECRET,
     baseUrl: "http://127.0.0.1:1",
     allowLoopbackHttp: true,
+    allowMutations: true,
+    authenticate: () => true,
     fetch: async () => {
       const broken = new ReadableStream({
         pull() {
@@ -785,6 +828,7 @@ test("[CRITICAL-1, HIGH-1, HIGH-2, HIGH-6, MEDIUM-3, MEDIUM-4] Proxy Round-1 hos
     apiSecret: TEST_PAYMENT_SECRET,
     baseUrl: "http://127.0.0.1:1",
     allowLoopbackHttp: true,
+    authenticate: () => true,
     fetch: async () =>
       new Response(
         JSON.stringify({
@@ -804,4 +848,170 @@ test("[CRITICAL-1, HIGH-1, HIGH-2, HIGH-6, MEDIUM-3, MEDIUM-4] Proxy Round-1 hos
   });
   assert.equal(preserved403.status, 403);
   assert.equal(JSON.parse(preserved403.body).status, 403);
+});
+
+test("Class 1 security hardening: mandatory authenticate (RangeError), fail-closed 401, and default false allowMutations/allowRefunds/allowPayouts gates", async () => {
+  // 1. Omitting authenticate or passing non-function throws RangeError at construction time
+  for (const badAuth of [undefined, null, true, "admin", {}]) {
+    assert.throws(
+      () =>
+        createPaymosProxyHandler({
+          apiKey: TEST_PAYMENT_KEY,
+          apiSecret: TEST_PAYMENT_SECRET,
+          ...(badAuth !== undefined ? { authenticate: badAuth } : {}),
+        }),
+      RangeError,
+    );
+  }
+
+  // 2. Default options: read-only invoices/channels allowed; POST -> 405 mutations_disabled; refunds -> 403 refunds_disabled; balances/withdrawals -> 403 payouts_disabled
+  let upstreamHits = 0;
+  const defaultDualProxy = createPaymosProxyHandler({
+    paymentKey: TEST_PAYMENT_KEY,
+    paymentSecret: TEST_PAYMENT_SECRET,
+    payoutKey: TEST_PAYOUT_KEY,
+    payoutSecret: TEST_PAYOUT_SECRET,
+    baseUrl: "http://127.0.0.1:1",
+    allowLoopbackHttp: true,
+    authenticate: (req) => {
+      const token = req.headers["x-admin-token"];
+      if (token === "throw") throw new Error("INTERNAL_AUTH_FAILURE");
+      if (token === "truthy") return "yes";
+      return token === "valid";
+    },
+    fetch: async () => {
+      upstreamHits += 1;
+      return new Response('{"items":[],"next_cursor":null}', { status: 200 });
+    },
+  });
+
+  // Unauthenticated, throwing, and non-boolean truthy authenticate results all fail closed with 401
+  for (const headers of [{}, { "x-admin-token": "wrong" }, { "x-admin-token": "throw" }, { "x-admin-token": "truthy" }]) {
+    const res = await defaultDualProxy.handleProxyRequest({
+      method: "GET",
+      url: "/v1/invoices",
+      headers,
+    });
+    assert.equal(res.status, 401);
+    assert.equal(JSON.parse(res.body).code, "unauthorized");
+    assert.equal(res.body.includes("INTERNAL_AUTH_FAILURE"), false);
+  }
+  assert.equal(upstreamHits, 0);
+
+  // Authenticated GET /v1/invoices succeeds
+  const okInvoices = await defaultDualProxy.handleProxyRequest({
+    method: "GET",
+    url: "/v1/invoices",
+    headers: { "x-admin-token": "valid" },
+  });
+  assert.equal(okInvoices.status, 200);
+  assert.equal(upstreamHits, 1);
+
+  // Default allowMutations: false -> POST returns 405 mutations_disabled (Allow: GET) BEFORE 413/415 framing!
+  const defaultPost = await defaultDualProxy.handleProxyRequest({
+    method: "POST",
+    url: "/v1/invoices",
+    headers: { "x-admin-token": "valid", "content-type": "application/json" },
+    body: '{"amount":"10.00"}',
+  });
+  assert.equal(defaultPost.status, 405);
+  assert.equal(JSON.parse(defaultPost.body).code, "mutations_disabled");
+  assert.equal(defaultPost.headers.Allow, "GET");
+
+  const webDefaultPostOversized = await defaultDualProxy.handleWebRequest(
+    new Request("https://admin.merchant.example/v1/invoices", {
+      method: "POST",
+      headers: {
+        "x-admin-token": "valid",
+        "Content-Type": "text/plain",
+        "Content-Length": "999999999",
+      },
+    }),
+  );
+  assert.equal(webDefaultPostOversized.status, 405);
+  assert.equal(webDefaultPostOversized.headers.get("allow"), "GET");
+  assert.equal((await webDefaultPostOversized.json()).code, "mutations_disabled");
+
+  // Default allowRefunds: false -> GET /v1/refunds and /v1/refunds/:id return 403 refunds_disabled (RFC 9457)
+  for (const url of ["/v1/refunds", "/v1/refunds/wdr_1"]) {
+    const res = await defaultDualProxy.handleProxyRequest({
+      method: "GET",
+      url,
+      headers: { "x-admin-token": "valid" },
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers["Content-Type"], "application/problem+json; charset=utf-8");
+    assert.equal(res.headers["X-Content-Type-Options"], "nosniff");
+    assert.equal(res.headers["Cache-Control"], "no-store");
+    assert.equal(JSON.parse(res.body).code, "refunds_disabled");
+  }
+
+  // Default allowPayouts: false -> GET /v1/balances and /v1/withdrawals return 403 payouts_disabled (RFC 9457)
+  for (const url of ["/v1/balances", "/v1/withdrawals", "/v1/withdrawals/wdr_1"]) {
+    const res = await defaultDualProxy.handleProxyRequest({
+      method: "GET",
+      url,
+      headers: { "x-admin-token": "valid" },
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers["Content-Type"], "application/problem+json; charset=utf-8");
+    assert.equal(res.headers["X-Content-Type-Options"], "nosniff");
+    assert.equal(res.headers["Cache-Control"], "no-store");
+    assert.equal(JSON.parse(res.body).code, "payouts_disabled");
+  }
+  assert.equal(upstreamHits, 1);
+
+  // 3. Opt-in allowMutations: true still keeps allowRefunds and allowPayouts disabled by default (403)
+  let mutHits = 0;
+  const mutOnlyProxy = createPaymosProxyHandler({
+    paymentKey: TEST_PAYMENT_KEY,
+    paymentSecret: TEST_PAYMENT_SECRET,
+    payoutKey: TEST_PAYOUT_KEY,
+    payoutSecret: TEST_PAYOUT_SECRET,
+    baseUrl: "http://127.0.0.1:1",
+    allowLoopbackHttp: true,
+    allowMutations: true,
+    authenticate: () => true,
+    fetch: async () => {
+      mutHits += 1;
+      return new Response('{"invoice_id":"inv_1"}', { status: 201 });
+    },
+  });
+
+  const postRefundDenied = await mutOnlyProxy.handleProxyRequest({
+    method: "POST",
+    url: "/v1/refunds",
+    headers: { "content-type": "application/json" },
+    body: '{"invoice_id":"inv_1","mode":"full","external_order_id":"ref-1"}',
+  });
+  assert.equal(postRefundDenied.status, 403);
+  assert.equal(JSON.parse(postRefundDenied.body).code, "refunds_disabled");
+
+  const postWithdrawalDenied = await mutOnlyProxy.handleProxyRequest({
+    method: "POST",
+    url: "/v1/withdrawals",
+    headers: { "content-type": "application/json" },
+    body: '{"amount":"10.00"}',
+  });
+  assert.equal(postWithdrawalDenied.status, 403);
+  assert.equal(JSON.parse(postWithdrawalDenied.body).code, "payouts_disabled");
+
+  const cancelWithdrawalDenied = await mutOnlyProxy.handleProxyRequest({
+    method: "POST",
+    url: "/v1/withdrawals/wdr_1/cancel",
+    headers: {},
+  });
+  assert.equal(cancelWithdrawalDenied.status, 403);
+  assert.equal(JSON.parse(cancelWithdrawalDenied.body).code, "payouts_disabled");
+  assert.equal(mutHits, 0);
+
+  // Regular invoice mutation succeeds with allowMutations: true
+  const postInvoiceOk = await mutOnlyProxy.handleProxyRequest({
+    method: "POST",
+    url: "/v1/invoices",
+    headers: { "content-type": "application/json" },
+    body: '{"project_id":"prj_1","amount":"10.00","currency":"USD","external_order_id":"ord-1"}',
+  });
+  assert.equal(postInvoiceOk.status, 201);
+  assert.equal(mutHits, 1);
 });

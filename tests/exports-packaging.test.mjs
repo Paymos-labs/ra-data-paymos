@@ -228,7 +228,7 @@ test("packaging: standalone TypeScript consumer compiles under --strict --skipLi
         '  signPaymosRequest,',
         '  verifyWebhookHttpRequest,',
         '} from "@paymos/ra-data-provider/server";',
-        'export const proxy = createPaymosProxyHandler({ apiKey: "pk_test_1", apiSecret: "sk_test_1" });',
+        'export const proxy = createPaymosProxyHandler({ apiKey: "pk_test_1", apiSecret: "sk_test_1", authenticate: () => true });',
         'export const signed = signPaymosRequest({ apiKey: "pk_test_1", apiSecret: "sk_test_1", timestamp: 1700000000, method: "GET", path: "/v1/invoices" });',
         'export const webhookCheck = verifyWebhookHttpRequest({ method: "POST", headers: {}, rawBody: "{}", secret: ["whsec", "demo"].join("_") });',
       ].join("\n"),
